@@ -1,0 +1,429 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  CLINICIAN
+  SUPPORT
+  ADMIN
+  MEDICAL_DIRECTOR
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum ServiceMode {
+  WELLNESS_ONLY
+  INDIA_CLINICAL_ENABLED
+  UNSUPPORTED_COUNTRY_WAITLIST
+}
+
+enum IntakeStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_MORE_INFO
+  CLOSED
+}
+
+enum ReviewDecision {
+  APPROVED
+  DECLINED
+  NEEDS_MORE_INFO
+  ESCALATE_IN_PERSON
+}
+
+enum EncounterStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum PrescriptionStatus {
+  DRAFT
+  ISSUED
+  SHARED
+  CANCELLED
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum RefillStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  DECLINED
+}
+
+enum PriorityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MessageType {
+  SUPPORT
+  CLINICAL
+  SYSTEM
+}
+
+enum AIStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  id            String           @id @default(cuid())
+  email         String?          @unique
+  phone         String?          @unique
+  role          UserRole         @default(PATIENT)
+  status        UserStatus       @default(PENDING)
+  lastLoginAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  patientProfile PatientProfile?
+  countryProfiles CountryProfile[]
+  consents      Consent[]
+  eligibilityResults EligibilityResult[]
+  intakes       Intake[]
+  uploads       UploadedFile[]
+  messages      Message[]
+  aiRuns        AIRun[]
+  auditLogs     AuditLog[]       @relation("AuditActor")
+  clinicianReviewsAsClinician ClinicianReview[] @relation("ReviewingClinician")
+  clinicianReviewsAsPatient   ClinicianReview[] @relation("ReviewedPatient")
+  encountersAsClinician       Encounter[]       @relation("EncounterClinician")
+  encountersAsPatient         Encounter[]       @relation("EncounterPatient")
+  prescriptionsAsClinician    Prescription[]    @relation("PrescribingClinician")
+  prescriptionsAsPatient      Prescription[]    @relation("PrescriptionPatient")
+  orders        Order[]
+  refillRequests RefillRequest[]
+  adverseEvents AdverseEvent[]
+  supportTicketsAsPatient SupportTicket[] @relation("TicketPatient")
+  supportTicketsAsAssignee SupportTicket[] @relation("TicketAssignee")
+}
+
+model PatientProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  fullName        String
+  dateOfBirth     DateTime?
+  sex             String?
+  countryCode     String
+  stateCode       String?
+  preferredLanguage String?
+  heightCm        Decimal?
+  weightKg        Decimal?
+  addressLine1    String?
+  addressLine2    String?
+  city            String?
+  postalCode      String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conditions      Condition[]
+  medications     Medication[]
+  allergies       Allergy[]
+}
+
+model CountryProfile {
+  id           String      @id @default(cuid())
+  userId       String
+  countryCode  String
+  stateCode    String?
+  serviceMode  ServiceMode
+  careEligible Boolean     @default(false)
+  reason       String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, countryCode])
+}
+
+model Consent {
+  id          String   @id @default(cuid())
+  userId      String
+  consentType String
+  version     String
+  accepted    Boolean
+  acceptedAt  DateTime?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType])
+}
+
+model EligibilityResult {
+  id            String   @id @default(cuid())
+  userId        String
+  programType   String
+  result        String
+  reason        String?
+  redFlagsJson  Json?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Intake {
+  id               String        @id @default(cuid())
+  userId           String
+  status           IntakeStatus  @default(DRAFT)
+  version          Int
+  completedPercent Int           @default(0)
+  submittedAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers          IntakeAnswer[]
+  aiRuns           AIRun[]
+  clinicianReviews ClinicianReview[]
+
+  @@index([userId, status])
+}
+
+model IntakeAnswer {
+  id             String   @id @default(cuid())
+  intakeId       String
+  section        String
+  fieldKey       String
+  fieldValueJson Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  intake         Intake    @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+
+  @@index([intakeId, section])
+}
+
+model Condition {
+  id              String   @id @default(cuid())
+  patientProfileId String
+  conditionName   String
+  status          String?
+  diagnosedAt     DateTime?
+  createdAt       DateTime @default(now())
+  patientProfile  PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+}
+
+model Medication {
+  id              String   @id @default(cuid())
+  patientProfileId String
+  name            String
+  dose            String?
+  frequency       String?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  patientProfile  PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+}
+
+model Allergy {
+  id              String   @id @default(cuid())
+  patientProfileId String
+  allergen        String
+  reaction        String?
+  severity        Severity?
+  createdAt       DateTime @default(now())
+  patientProfile  PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+}
+
+model UploadedFile {
+  id            String   @id @default(cuid())
+  userId        String
+  fileType      String
+  storageKey    String
+  mimeType      String
+  sourceContext String?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sourceContext])
+}
+
+model AIRun {
+  id            String    @id @default(cuid())
+  userId        String
+  intakeId      String?
+  taskType      String
+  model         String
+  promptVersion String
+  inputHash     String?
+  outputJson    Json?
+  status        AIStatus  @default(PENDING)
+  createdAt     DateTime  @default(now())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  intake        Intake?   @relation(fields: [intakeId], references: [id], onDelete: SetNull)
+  riskFlags     AIRiskFlag[]
+
+  @@index([userId, taskType, createdAt])
+}
+
+model AIRiskFlag {
+  id          String    @id @default(cuid())
+  aiRunId     String
+  flagCode    String
+  severity    Severity
+  description String?
+  aiRun       AIRun     @relation(fields: [aiRunId], references: [id], onDelete: Cascade)
+}
+
+model ClinicianReview {
+  id           String         @id @default(cuid())
+  patientId    String
+  clinicianId  String
+  intakeId     String?
+  reviewType   String
+  decision     ReviewDecision
+  notes        String?
+  reviewedAt   DateTime       @default(now())
+  patient      User           @relation("ReviewedPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  clinician    User           @relation("ReviewingClinician", fields: [clinicianId], references: [id], onDelete: Cascade)
+  intake       Intake?        @relation(fields: [intakeId], references: [id], onDelete: SetNull)
+  refillRequests RefillRequest[]
+}
+
+model Encounter {
+  id            String          @id @default(cuid())
+  patientId     String
+  clinicianId   String
+  encounterType String
+  status        EncounterStatus @default(OPEN)
+  soapNoteJson  Json?
+  startedAt     DateTime        @default(now())
+  completedAt   DateTime?
+  patient       User            @relation("EncounterPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  clinician     User            @relation("EncounterClinician", fields: [clinicianId], references: [id], onDelete: Cascade)
+  prescriptions Prescription[]
+}
+
+model Prescription {
+  id           String             @id @default(cuid())
+  encounterId  String
+  patientId    String
+  clinicianId  String
+  rxJson       Json
+  pdfKey       String?
+  status       PrescriptionStatus @default(DRAFT)
+  issuedAt     DateTime?
+  encounter    Encounter          @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  patient      User               @relation("PrescriptionPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  clinician    User               @relation("PrescribingClinician", fields: [clinicianId], references: [id], onDelete: Cascade)
+  orders       Order[]
+  refillRequests RefillRequest[]
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  prescriptionId  String
+  patientId       String
+  pharmacyPartner String?
+  status          OrderStatus @default(PENDING)
+  trackingId      String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  prescription    Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  patient         User        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model RefillRequest {
+  id             String       @id @default(cuid())
+  patientId      String
+  prescriptionId String
+  status         RefillStatus @default(SUBMITTED)
+  answersJson    Json
+  reviewId       String?
+  createdAt      DateTime     @default(now())
+  patient        User         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  review         ClinicianReview? @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+}
+
+model AdverseEvent {
+  id            String    @id @default(cuid())
+  patientId     String
+  severity      Severity
+  symptomsJson  Json
+  triageResult  String
+  escalatedTo   String?
+  createdAt     DateTime  @default(now())
+  patient       User      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id              String      @id @default(cuid())
+  threadId        String
+  senderUserId    String
+  messageType     MessageType
+  body            String
+  attachmentsJson Json?
+  createdAt       DateTime    @default(now())
+  sender          User        @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+model SupportTicket {
+  id             String        @id @default(cuid())
+  patientId      String
+  category       String
+  priority       PriorityLevel @default(MEDIUM)
+  status         String
+  assignedTo     String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  patient        User          @relation("TicketPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  assignee       User?         @relation("TicketAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actorRole   UserRole?
+  entityType  String
+  entityId    String
+  action      String
+  metadataJson Json?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+}
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  enabled     Boolean  @default(false)
+  countryCode String?
+  roleScope   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

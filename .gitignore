@@ -1,0 +1,15 @@
+.next/
+node_modules/
+.env
+.env.local
+.vercel/
+coverage/
+dist/
+*.log
+*.tsbuildinfo
+.DS_Store
+.vscode/
+.idea/
+logs/
+playwright-report/
+test-results/
